@@ -4,8 +4,9 @@ import 'admin_screen.dart';
 import 'admin_payment_requests.dart';
 import 'admin_notifications.dart';
 import 'admin_support.dart';
+import 'admin_settings_screen.dart';
 
-// واجهة الإدارة: السائقون + السداد + الإشعارات + الدعم (مع عدّادات)
+// واجهة الإدارة: السائقون + السداد + الإشعارات + الدعم + الإعدادات
 class AdminHome extends StatefulWidget {
   const AdminHome({Key? key}) : super(key: key);
 
@@ -59,6 +60,7 @@ class _AdminHomeState extends State<AdminHome> {
           PaymentRequestsView(),
           AdminNotificationsView(),
           AdminSupportView(),
+          AdminSettingsView(),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -66,6 +68,8 @@ class _AdminHomeState extends State<AdminHome> {
         currentIndex: _index,
         selectedItemColor: Colors.teal,
         unselectedItemColor: Colors.grey,
+        selectedFontSize: 11,
+        unselectedFontSize: 11,
         onTap: (i) => setState(() => _index = i),
         items: [
           BottomNavigationBarItem(
@@ -76,6 +80,8 @@ class _AdminHomeState extends State<AdminHome> {
               icon: Icon(Icons.notifications), label: 'الإشعارات'),
           BottomNavigationBarItem(
               icon: _badge(Icons.support_agent, _openTickets), label: 'الدعم'),
+          const BottomNavigationBarItem(
+              icon: Icon(Icons.settings), label: 'الإعدادات'),
         ],
       ),
     );
