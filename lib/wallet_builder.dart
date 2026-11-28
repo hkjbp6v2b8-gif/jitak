@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 // إعدادات المحفظة (غيّرها هنا فقط)
 class WalletConfig {
-  static const double commissionRate = 0.15; // عمولة الشركة 15%
+  static const double commissionRate = 0.15; // عمولة الشركة بعد انتهاء الفترة المجانية
   static const double debtLimit = 30.0; // حد الدين الذي يوقف الاستقبال (د.ل)
 }
 
@@ -15,7 +15,11 @@ class WalletData {
   final double grossToday;
   final double grossWeek;
   final double grossTotal;
+  final double commissionTotal;
+  final double commissionToday;
+  final double commissionWeek;
   final double paidTotal;
+  final DateTime? commissionStart; // null = فترة مجانية (لا عمولة)
   final List<Map<String, dynamic>> payments;
 
   const WalletData({
@@ -26,14 +30,22 @@ class WalletData {
     this.grossToday = 0,
     this.grossWeek = 0,
     this.grossTotal = 0,
+    this.commissionTotal = 0,
+    this.commissionToday = 0,
+    this.commissionWeek = 0,
     this.paidTotal = 0,
+    this.commissionStart,
     this.payments = const [],
   });
 
   bool get ready => !loading && !error;
-  double get commissionTotal => grossTotal * WalletConfig.commissionRate;
-  double get netToday => grossToday * (1 - WalletConfig.commissionRate);
-  double get netWeek => grossWeek * (1 - WalletConfig.commissionRate);
+
+  // الفترة المجانية: لا تاريخ لبدء العمولة، أو لم يحن بعد
+  bool get freePeriod =>
+      commissionStart == null || DateTime.now().isBefore(commissionStart!);
+
+  double get netToday => grossToday - commissionToday;
+  double get netWeek => grossWeek - commissionWeek;
 
   // الرصيد = ما دفعه السائق - عمولات رحلاته
   // موجب: رصيد له تُخصم منه عمولات رحلاته، وسالب: دين عليه
@@ -44,25 +56,37 @@ class WalletData {
   factory WalletData.from(
     List<Map<String, dynamic>> rides,
     List<Map<String, dynamic>> payments,
+    DateTime? commissionStart,
   ) {
     final now = DateTime.now();
     final startToday = DateTime(now.year, now.month, now.day);
     final weekAgo = now.subtract(const Duration(days: 7));
 
     double gross = 0, today = 0, week = 0;
+    double commission = 0, commToday = 0, commWeek = 0;
     int tripsToday = 0;
 
     for (final ride in rides) {
       final fare = (ride['fare'] as num?)?.toDouble() ?? 0.0;
       gross += fare;
+
       final t = ride['completedAt'];
-      if (t is Timestamp) {
-        final d = t.toDate();
-        if (!d.isBefore(startToday)) {
-          today += fare;
-          tripsToday++;
-        }
-        if (d.isAfter(weekAgo)) week += fare;
+      if (t is! Timestamp) continue;
+      final d = t.toDate();
+
+      // العمولة تُحتسب فقط على الرحلات المكتملة بعد تاريخ بدء العمولة
+      final charged = commissionStart != null && !d.isBefore(commissionStart);
+      final c = charged ? fare * WalletConfig.commissionRate : 0.0;
+      commission += c;
+
+      if (!d.isBefore(startToday)) {
+        today += fare;
+        commToday += c;
+        tripsToday++;
+      }
+      if (d.isAfter(weekAgo)) {
+        week += fare;
+        commWeek += c;
       }
     }
 
@@ -85,13 +109,17 @@ class WalletData {
       grossToday: today,
       grossWeek: week,
       grossTotal: gross,
+      commissionTotal: commission,
+      commissionToday: commToday,
+      commissionWeek: commWeek,
       paidTotal: paid,
+      commissionStart: commissionStart,
       payments: sorted,
     );
   }
 }
 
-// يقرأ رحلات السائق المكتملة ودفعاته مباشرة، ويمرر المحفظة محسوبة
+// يقرأ رحلات السائق المكتملة ودفعاته وإعداد العمولة، ويمرر المحفظة محسوبة
 class WalletBuilder extends StatefulWidget {
   final String driverId;
   final Widget Function(BuildContext context, WalletData wallet) builder;
@@ -106,6 +134,7 @@ class WalletBuilder extends StatefulWidget {
 class _WalletBuilderState extends State<WalletBuilder> {
   late Stream<QuerySnapshot<Map<String, dynamic>>> _rides;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _payments;
+  late Stream<DocumentSnapshot<Map<String, dynamic>>> _settings;
 
   void _init() {
     final db = FirebaseFirestore.instance;
@@ -118,6 +147,7 @@ class _WalletBuilderState extends State<WalletBuilder> {
         .collection('driverPayments')
         .where('driverId', isEqualTo: widget.driverId)
         .snapshots();
+    _settings = db.collection('settings').doc('commission').snapshots();
   }
 
   @override
@@ -140,17 +170,32 @@ class _WalletBuilderState extends State<WalletBuilder> {
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: _payments,
           builder: (context, pays) {
-            if (rides.hasError || pays.hasError) {
-              return widget.builder(context, const WalletData(error: true));
-            }
-            if (!rides.hasData || !pays.hasData) {
-              return widget.builder(context, const WalletData(loading: true));
-            }
-            final wallet = WalletData.from(
-              rides.data!.docs.map((d) => d.data()).toList(),
-              pays.data!.docs.map((d) => d.data()).toList(),
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: _settings,
+              builder: (context, settings) {
+                if (rides.hasError || pays.hasError) {
+                  return widget.builder(
+                      context, const WalletData(error: true));
+                }
+                if (!rides.hasData ||
+                    !pays.hasData ||
+                    (!settings.hasData && !settings.hasError)) {
+                  return widget.builder(
+                      context, const WalletData(loading: true));
+                }
+
+                // إن تعذرت قراءة الإعداد نعتبر الفترة مجانية
+                final raw = settings.data?.data()?['startAt'];
+                final DateTime? start = raw is Timestamp ? raw.toDate() : null;
+
+                final wallet = WalletData.from(
+                  rides.data!.docs.map((d) => d.data()).toList(),
+                  pays.data!.docs.map((d) => d.data()).toList(),
+                  start,
+                );
+                return widget.builder(context, wallet);
+              },
             );
-            return widget.builder(context, wallet);
           },
         );
       },
