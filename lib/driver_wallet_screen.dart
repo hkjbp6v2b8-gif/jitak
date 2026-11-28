@@ -11,6 +11,11 @@ String _date(dynamic ts) {
   return '${d.year}/${two(d.month)}/${two(d.day)}';
 }
 
+String _dateTime(DateTime d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.year}/${two(d.month)}/${two(d.day)}';
+}
+
 class DriverWalletScreen extends StatelessWidget {
   const DriverWalletScreen({Key? key}) : super(key: key);
 
@@ -22,6 +27,47 @@ class DriverWalletScreen extends StatelessWidget {
         Text(value,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
       ],
+    );
+  }
+
+  // شريط حالة العمولة: فترة مجانية، أو موعد بدء العمولة
+  Widget _commissionBanner(WalletData w) {
+    final rate = (WalletConfig.commissionRate * 100).round();
+    final start = w.commissionStart;
+
+    final bool free = w.freePeriod;
+    final Color color = free ? Colors.green : Colors.blueGrey;
+    final String text;
+
+    if (free && start == null) {
+      text = 'فترة مجانية: لا توجد عمولة على رحلاتك حالياً.';
+    } else if (free && start != null) {
+      text =
+          'فترة مجانية حالياً. تبدأ عمولة $rate% على الرحلات المكتملة بعد ${_dateTime(start)}.';
+    } else {
+      text =
+          'عمولة الشركة $rate% على الرحلات المكتملة بعد ${_dateTime(start!)}.';
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(free ? Icons.celebration : Icons.info_outline, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text,
+                style: TextStyle(
+                    color: color, fontWeight: FontWeight.bold, fontSize: 13)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -52,6 +98,7 @@ class DriverWalletScreen extends StatelessWidget {
 
           final blocked = w.debt >= limit;
           final hasCredit = w.credit > 0;
+          final nothingOwed = w.freePeriod && w.debt == 0 && !hasCredit;
           final color =
               blocked ? Colors.red : (hasCredit ? Colors.green : Colors.teal);
 
@@ -61,8 +108,13 @@ class DriverWalletScreen extends StatelessWidget {
           if (hasCredit) {
             title = 'رصيدك';
             value = '+${w.credit.toStringAsFixed(1)} د.ل';
-            hint =
-                'تُخصم عمولة كل رحلة من رصيدك تلقائياً. وإن نفد صارت دَيناً عليك (الحد الأقصى ${limit.toStringAsFixed(0)} د.ل).';
+            hint = w.freePeriod
+                ? 'رصيدك محفوظ، ولا تُخصم منه عمولة خلال الفترة المجانية.'
+                : 'تُخصم عمولة كل رحلة من رصيدك تلقائياً. وإن نفد صارت دَيناً عليك (الحد الأقصى ${limit.toStringAsFixed(0)} د.ل).';
+          } else if (nothingOwed) {
+            title = 'المستحق للشركة';
+            value = '0.0 د.ل';
+            hint = 'لا مستحقات عليك خلال الفترة المجانية.';
           } else {
             title = 'المستحق للشركة (عمولة $rate%)';
             value = '${w.debt.toStringAsFixed(1)} د.ل';
@@ -74,6 +126,7 @@ class DriverWalletScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              _commissionBanner(w),
               Card(
                 elevation: 4,
                 color: Colors.teal.shade50,
@@ -85,8 +138,11 @@ class DriverWalletScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      const Text('صافي أرباح اليوم (بعد العمولة)',
-                          style: TextStyle(
+                      Text(
+                          w.freePeriod
+                              ? 'أرباح اليوم'
+                              : 'صافي أرباح اليوم (بعد العمولة)',
+                          style: const TextStyle(
                               color: Colors.grey,
                               fontSize: 14,
                               fontWeight: FontWeight.bold)),
@@ -101,7 +157,7 @@ class DriverWalletScreen extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           _stat('رحلات اليوم', '${w.tripsToday}'),
-                          _stat('صافي آخر 7 أيام',
+                          _stat('آخر 7 أيام',
                               '${w.netWeek.toStringAsFixed(1)} د.ل'),
                           _stat('كل الرحلات', '${w.tripsTotal}'),
                         ],
@@ -139,7 +195,7 @@ class DriverWalletScreen extends StatelessWidget {
                               fontSize: 26,
                               fontWeight: FontWeight.bold,
                               color: color)),
-                      if (!hasCredit) ...[
+                      if (!hasCredit && !nothingOwed) ...[
                         const SizedBox(height: 8),
                         LinearProgressIndicator(
                           value: (w.debt / limit).clamp(0.0, 1.0).toDouble(),
