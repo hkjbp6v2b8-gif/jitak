@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'wallet_builder.dart';
+import 'admin_driver_lookup.dart';
+import 'admin_driver_rides.dart';
 
 // لوحة الإدارة: مراجعة السائقين وتفعيلهم وتسجيل دفعاتهم
 class AdminScreen extends StatelessWidget {
@@ -249,6 +251,22 @@ class AdminScreen extends StatelessWidget {
               _line(Icons.event, 'تاريخ التسجيل: ${_date(d['createdAt'])}'),
             const SizedBox(height: 10),
             actions,
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => AdminDriverRidesScreen(
+                      driverId: doc.id,
+                      driverName: (d['name'] ?? '').toString(),
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.history, size: 18),
+              label: const Text('رحلات السائق'),
+            ),
           ],
         ),
       ),
@@ -280,6 +298,17 @@ class AdminScreen extends StatelessWidget {
           title: const Text('لوحة الإدارة'),
           backgroundColor: Colors.teal,
           actions: [
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: 'بحث عن سائق',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (context) => const DriverLookupScreen()),
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.logout),
               tooltip: 'تسجيل الخروج',
