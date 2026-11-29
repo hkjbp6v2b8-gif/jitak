@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:latlong2/latlong.dart';
 import 'ride_map.dart';
 import 'pricing.dart';
 import 'request_config.dart';
+import 'offer_state.dart';
 
-// تفاصيل الطلب للسائق قبل القبول
+// تفاصيل الطلب للسائق: يرسل عرضه للعميل، والعميل هو من يختار
 class RideDetailsScreen extends StatefulWidget {
   final String rideId;
   final Map<String, dynamic> ride;
@@ -40,7 +40,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     super.dispose();
   }
 
-  // الثواني المتبقية من مهلة الطلب (null إن لم يُعرف وقت الإنشاء)
+  // الثواني المتبقية من مهلة العروض (null إن لم يُعرف وقت الإنشاء)
   int? get _remaining {
     final created = widget.ride['createdAt'];
     if (created is! Timestamp) return null;
@@ -53,34 +53,26 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     return null;
   }
 
-  Future<void> _accept() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    final name =
-        (user.displayName ?? '').isEmpty ? 'الكابتن' : user.displayName;
+  Future<void> _offer() async {
+    final messenger = ScaffoldMessenger.of(context);
 
     setState(() => _loading = true);
-    try {
-      await FirebaseFirestore.instance
-          .collection('rides')
-          .doc(widget.rideId)
-          .update({
-        'status': 'accepted',
-        'driverId': user.uid,
-        'driverName': name,
-        'acceptedAt': FieldValue.serverTimestamp(),
-      });
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text(
-                'تعذر قبول الرحلة: ربما قبلها سائق آخر أو انتهت مهلتها.')),
-      );
+    final error = await OfferState.send(widget.rideId);
+    if (!mounted) return;
+
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
       setState(() => _loading = false);
+      return;
     }
+
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+            'تم إرسال عرضك للعميل. إن اختارك ستظهر الرحلة تلقائياً في شاشتك.'),
+      ),
+    );
+    Navigator.pop(context, true);
   }
 
   Widget _info(IconData icon, String text) {
@@ -120,8 +112,8 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
           Expanded(
             child: Text(
               expired
-                  ? 'انتهت مهلة هذا الطلب.'
-                  : 'ينتهي هذا الطلب خلال $remaining ثانية، اقبله بسرعة.',
+                  ? 'انتهت مهلة استقبال العروض لهذا الطلب.'
+                  : 'تستقبل العروض خلال $remaining ثانية، أرسل عرضك بسرعة.',
               style: TextStyle(color: color, fontWeight: FontWeight.bold),
             ),
           ),
@@ -139,6 +131,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     final km = (ride['distanceKm'] as num?)?.toDouble();
     final remaining = _remaining;
     final expired = remaining != null && remaining <= 0;
+    final sent = OfferState.hasSent(widget.rideId);
 
     return Scaffold(
       appBar: AppBar(
@@ -148,7 +141,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _timeoutBanner(remaining),
+          if (!sent) _timeoutBanner(remaining),
           if (pickup != null && destination != null)
             RideMap(
               key: ValueKey(widget.rideId),
@@ -194,9 +187,36 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          if (sent)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                border: Border.all(color: Colors.green),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.check_circle, color: Colors.green),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'تم إرسال عرضك للعميل. إن اختارك ستظهر الرحلة تلقائياً في شاشتك.',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            const Text(
+              'عند الضغط يصل العميل عرضك مع اسمك وسيارتك وموقعك الحالي، وهو من يختار السائق الذي يناسبه.',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+          const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: (_loading || expired) ? null : _accept,
+            onPressed: (_loading || expired || sent) ? null : _offer,
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.teal,
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -211,7 +231,10 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white),
                   )
-                : Text(expired ? 'انتهت المهلة' : 'قبول الرحلة',
+                : Text(
+                    sent
+                        ? 'تم إرسال عرضك'
+                        : (expired ? 'انتهت المهلة' : 'إرسال عرضي للعميل'),
                     style: const TextStyle(
                         fontSize: 16,
                         color: Colors.white,
