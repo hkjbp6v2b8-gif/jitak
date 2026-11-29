@@ -8,6 +8,8 @@ import 'live_ride_map.dart';
 import 'contact_buttons.dart';
 import 'trip_phase.dart';
 import 'request_config.dart';
+import 'offers_map.dart';
+import 'sound_service.dart';
 
 class RideStatusScreen extends StatefulWidget {
   final String rideId;
@@ -23,7 +25,6 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
   bool _arrivalShown = false;
   bool _expiring = false;
   DateTime? _localArrival;
-  DateTime? _localStart;
 
   DocumentReference<Map<String, dynamic>> get _ref =>
       FirebaseFirestore.instance.collection('rides').doc(widget.rideId);
@@ -48,7 +49,7 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
     }
   }
 
-  // انتهت مهلة الطلب: نلغيه إن كان ما زال "requested" (لا نلغي رحلة قُبلت للتو)
+  // انتهت مهلة الطلب: نلغيه إن كان ما زال "requested"
   Future<void> _expire() async {
     if (_expiring) return;
     _expiring = true;
@@ -64,6 +65,20 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
       });
     } catch (_) {
       _expiring = false; // نعيد المحاولة في اللحظة التالية
+    }
+  }
+
+  // العميل يختار أحد السائقين الذين عرضوا خدمتهم
+  Future<void> _choose(String driverId, String driverName) async {
+    try {
+      await _ref.update({
+        'status': 'accepted',
+        'driverId': driverId,
+        'driverName': driverName,
+        'acceptedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      _snack('تعذر اختيار هذا الكابتن. ربما انتهت المهلة أو توقف عرضه.');
     }
   }
 
@@ -144,6 +159,7 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
 
   // إشعار داخل التطبيق: وصل الكابتن
   void _showArrivalDialog(String driverName) {
+    SoundService.notify();
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -193,7 +209,7 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
     return null;
   }
 
-  // بعد قبول الرحلة: مراحلها + خريطة مباشرة + أزرار التواصل
+  // بعد اختيار الكابتن: مراحل الرحلة + خريطة مباشرة + أزرار التواصل
   Widget _acceptedView(
       Map<String, dynamic> data, String driverName, String details) {
     final pickup = _point(data['pickup']);
@@ -213,7 +229,7 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
     final banner = _phaseBanner(data);
     final String title = started
         ? 'رحلتك جارية'
-        : (arrived ? 'وصل $driverName' : 'قَبِلَ $driverName رحلتك');
+        : (arrived ? 'وصل $driverName' : 'كابتنك $driverName في الطريق');
 
     // طلب قديم بلا إحداثيات
     if (pickup == null || dest == null) {
@@ -287,22 +303,6 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
     );
   }
 
-  // البحث عن كابتن: عدّاد المهلة
-  Widget _requestedView(Map<String, dynamic> data, String details) {
-    final created = data['createdAt'];
-    final DateTime start = created is Timestamp
-        ? created.toDate()
-        : (_localStart ??= DateTime.now());
-
-    return _screen(
-      icon: _SearchCountdown(start: start, onExpire: _expire),
-      title: 'جارٍ البحث عن كابتن...',
-      subtitle:
-          'نعرض طلبك على الكباتن القريبين، وإن لم يقبله أحد خلال ${RequestConfig.timeoutSeconds} ثانية يُلغى تلقائياً.\n$details',
-      actions: [_cancelButton('إلغاء الطلب')],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -361,15 +361,17 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
           // انتهت مهلة الطلب بلا كابتن
           if (data['cancelReason'] == 'timeout') {
             return _screen(
-              icon: const Icon(Icons.search_off, size: 90, color: Colors.orange),
+              icon:
+                  const Icon(Icons.search_off, size: 90, color: Colors.orange),
               title: 'لم يتوفر كابتن حالياً',
               subtitle:
-                  'لم يقبل أحد طلبك خلال ${RequestConfig.timeoutSeconds} ثانية. جرّب مرة أخرى، فقد يتوفر كابتن قريب.',
+                  'لم يعرض أي كابتن خدمته على طلبك، أو لم تختر أحداً في المهلة. جرّب مرة أخرى، فقد يتوفر كابتن قريب.',
               actions: [_back('إعادة المحاولة')],
             );
           }
           return _screen(
-            icon: const Icon(Icons.cancel_outlined, size: 90, color: Colors.red),
+            icon:
+                const Icon(Icons.cancel_outlined, size: 90, color: Colors.red),
             title: 'تم إلغاء الرحلة',
             subtitle: details,
             actions: [_back('العودة للرئيسية')],
@@ -380,45 +382,88 @@ class _RideStatusScreenState extends State<RideStatusScreen> {
           return _acceptedView(data, driverName, details);
         }
 
-        // requested
-        return _requestedView(data, details);
+        // requested: عروض السائقين
+        return _RequestedPanel(
+          key: ValueKey('panel-${widget.rideId}'),
+          rideId: widget.rideId,
+          data: data,
+          details: details,
+          onChoose: _choose,
+          onCancel: _cancel,
+          onExpire: _expire,
+        );
       },
     );
   }
 }
 
-// عدّاد دائري لمهلة الطلب: ينتهي فيُلغى الطلب تلقائياً
-class _SearchCountdown extends StatefulWidget {
-  final DateTime start;
+// عرض سائق
+class _Offer {
+  final String id;
+  final String name;
+  final String car;
+  final String plate;
+  final LatLng point;
+  final double km;
+
+  const _Offer(this.id, this.name, this.car, this.plate, this.point, this.km);
+}
+
+// شاشة الانتظار والاختيار: العروض على الخريطة وبطاقات السائقين
+class _RequestedPanel extends StatefulWidget {
+  final String rideId;
+  final Map<String, dynamic> data;
+  final String details;
+  final Future<void> Function(String driverId, String driverName) onChoose;
+  final VoidCallback onCancel;
   final VoidCallback onExpire;
 
-  const _SearchCountdown({
+  const _RequestedPanel({
     Key? key,
-    required this.start,
+    required this.rideId,
+    required this.data,
+    required this.details,
+    required this.onChoose,
+    required this.onCancel,
     required this.onExpire,
   }) : super(key: key);
 
   @override
-  State<_SearchCountdown> createState() => _SearchCountdownState();
+  State<_RequestedPanel> createState() => _RequestedPanelState();
 }
 
-class _SearchCountdownState extends State<_SearchCountdown> {
-  Timer? _timer;
+class _RequestedPanelState extends State<_RequestedPanel> {
+  // سرعة تقديرية لحساب وقت الوصول (كم/س) ومعامل طول الطريق
+  static const double _speedKmh = 30;
+  static const double _roadFactor = 1.3;
 
-  int get _remaining =>
-      RequestConfig.timeoutSeconds -
-      DateTime.now().difference(widget.start).inSeconds;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _offersStream =
+      FirebaseFirestore.instance
+          .collection('rides')
+          .doc(widget.rideId)
+          .collection('offers')
+          .snapshots();
+
+  Timer? _timer;
+  DateTime? _localStart;
+  final Set<String> _known = {};
+  int _offerCount = 0;
+  bool _choosing = false;
+
+  DateTime get _start {
+    final created = widget.data['createdAt'];
+    if (created is Timestamp) return created.toDate();
+    return _localStart ??= DateTime.now();
+  }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _remaining <= 0) widget.onExpire();
-    });
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
-      if (_remaining <= 0) widget.onExpire();
+      final age = DateTime.now().difference(_start).inSeconds;
+      if (age >= _limit(_offerCount)) widget.onExpire();
     });
   }
 
@@ -428,31 +473,320 @@ class _SearchCountdownState extends State<_SearchCountdown> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final r = _remaining.clamp(0, RequestConfig.timeoutSeconds);
+  // مدة بقاء الطلب: بلا عروض = مهلة العروض، ومع عروض = + مهلة الاختيار
+  int _limit(int offers) => offers == 0
+      ? RequestConfig.timeoutSeconds
+      : RequestConfig.timeoutSeconds + RequestConfig.chooseSeconds;
 
-    return SizedBox(
-      height: 80,
-      width: 80,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            height: 80,
-            width: 80,
-            child: CircularProgressIndicator(
-              value: r / RequestConfig.timeoutSeconds,
-              strokeWidth: 6,
-              color: Colors.teal,
-              backgroundColor: Colors.grey.shade300,
-            ),
+  LatLng? get _pickup {
+    final g = widget.data['pickup'];
+    return g is GeoPoint ? LatLng(g.latitude, g.longitude) : null;
+  }
+
+  List<_Offer> _parse(
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final now = DateTime.now();
+    final pickup = _pickup;
+    final list = <_Offer>[];
+
+    for (final d in docs) {
+      final m = d.data();
+      final loc = m['location'];
+      if (loc is! GeoPoint) continue;
+
+      // نُخفي العرض إن توقف موقعه عن التجدد (أغلق السائق التطبيق مثلاً)
+      final up = m['locationUpdatedAt'];
+      if (up is Timestamp && now.difference(up.toDate()).inSeconds > 40) {
+        continue;
+      }
+
+      final point = LatLng(loc.latitude, loc.longitude);
+      final km = pickup == null
+          ? 0.0
+          : const Distance().as(LengthUnit.Kilometer, pickup, point);
+
+      list.add(_Offer(
+        d.id,
+        (m['driverName'] ?? 'الكابتن').toString(),
+        (m['car'] ?? '').toString(),
+        (m['plate'] ?? '').toString(),
+        point,
+        km,
+      ));
+    }
+
+    list.sort((a, b) => a.km.compareTo(b.km));
+    return list;
+  }
+
+  // صوت عند وصول عرض جديد
+  void _announceNew(List<_Offer> offers) {
+    final fresh = offers.map((o) => o.id).toSet().difference(_known);
+    if (fresh.isEmpty) return;
+    _known.addAll(fresh);
+    WidgetsBinding.instance.addPostFrameCallback((_) => SoundService.notify());
+  }
+
+  String _dist(double km) {
+    if (km < 1) {
+      final m = ((km * 1000) / 10).round() * 10;
+      return '${m < 10 ? 10 : m} م';
+    }
+    return '${km.toStringAsFixed(1)} كم';
+  }
+
+  int _etaMinutes(double km) {
+    final minutes = (km * _roadFactor / _speedKmh * 60).ceil();
+    return minutes < 1 ? 1 : minutes;
+  }
+
+  Future<void> _confirmChoose(_Offer o) async {
+    if (_choosing) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('اختيار ${o.name}؟'),
+        content: Text(
+          '${o.car.isEmpty ? '' : 'السيارة: ${o.car}\n'}'
+          '${o.plate.isEmpty ? '' : 'اللوحة: ${o.plate}\n'}'
+          'يبعد عنك ${_dist(o.km)} (يصلك خلال نحو ${_etaMinutes(o.km)} دقيقة تقريباً).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
           ),
-          Text('$r',
-              style:
-                  const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
+            child:
+                const Text('اختيار', style: TextStyle(color: Colors.white)),
+          ),
         ],
       ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _choosing = true);
+    await widget.onChoose(o.id, o.name);
+    if (mounted) setState(() => _choosing = false);
+  }
+
+  // شريط الحالة: عدّاد دائري + شرح
+  Widget _banner(int offerCount, int remaining, int limit) {
+    final age = DateTime.now().difference(_start).inSeconds;
+
+    final String text;
+    if (offerCount == 0) {
+      text =
+          'نعرض طلبك على الكباتن القريبين منك (ضمن ${RequestConfig.radiusKm.toStringAsFixed(0)} كم). إن لم يعرض أحد خدمته خلال $remaining ثانية يُلغى الطلب.';
+    } else if (age < RequestConfig.timeoutSeconds) {
+      text =
+          'وصلك $offerCount ${offerCount == 1 ? 'عرض' : 'عروض'}. قد يصلك المزيد، فاختر الآن أو انتظر قليلاً. ينتهي الطلب خلال $remaining ثانية.';
+    } else {
+      text = 'اختر الكابتن المناسب. ينتهي الطلب خلال $remaining ثانية.';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.teal.shade200),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            height: 54,
+            width: 54,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  height: 54,
+                  width: 54,
+                  child: CircularProgressIndicator(
+                    value: limit == 0 ? 0 : remaining / limit,
+                    strokeWidth: 5,
+                    color: Colors.teal,
+                    backgroundColor: Colors.grey.shade300,
+                  ),
+                ),
+                Text('$remaining',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+        ],
+      ),
+    );
+  }
+
+  Widget _offerCard(_Offer o, bool nearest) {
+    final extra = [
+      if (o.car.isNotEmpty) o.car,
+      if (o.plate.isNotEmpty) 'لوحة ${o.plate}',
+    ].join(' • ');
+
+    return Card(
+      elevation: nearest ? 4 : 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: nearest ? Colors.green : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor:
+                  (nearest ? Colors.green : Colors.teal).withOpacity(0.15),
+              child: Icon(Icons.directions_car,
+                  color: nearest ? Colors.green : Colors.teal),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(o.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15)),
+                      ),
+                      if (nearest) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.green,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text('الأقرب',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (extra.isNotEmpty)
+                    Text(extra, style: const TextStyle(fontSize: 12)),
+                  Text(
+                    'يبعد ${_dist(o.km)} • يصلك خلال نحو ${_etaMinutes(o.km)} د (تقديري)',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.teal,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              onPressed: _choosing ? null : () => _confirmChoose(o),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
+              child:
+                  const Text('اختيار', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _offersStream,
+      builder: (context, snap) {
+        final offers = _parse(snap.data?.docs ?? []);
+        _offerCount = offers.length;
+        _announceNew(offers);
+
+        final age = DateTime.now().difference(_start).inSeconds;
+        final limit = _limit(offers.length);
+        final remaining = (limit - age).clamp(0, limit);
+        final pickup = _pickup;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(offers.isEmpty ? 'جارٍ البحث عن كابتن...' : 'اختر كابتنك'),
+            backgroundColor: Colors.teal,
+            automaticallyImplyLeading: false,
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _banner(offers.length, remaining, limit),
+              const SizedBox(height: 12),
+              if (offers.isNotEmpty && pickup != null) ...[
+                OffersMap(
+                  pickup: pickup,
+                  offers: [
+                    for (var i = 0; i < offers.length; i++)
+                      OfferPin(
+                        offers[i].id,
+                        offers[i].point,
+                        _dist(offers[i].km),
+                        nearest: i == 0,
+                      ),
+                  ],
+                  onTap: (id) {
+                    for (final o in offers) {
+                      if (o.id == id) {
+                        _confirmChoose(o);
+                        return;
+                      }
+                    }
+                  },
+                  height: 260,
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (offers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: SizedBox(
+                      height: 60,
+                      width: 60,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 5, color: Colors.teal),
+                    ),
+                  ),
+                )
+              else
+                for (var i = 0; i < offers.length; i++)
+                  _offerCard(offers[i], i == 0),
+              const SizedBox(height: 8),
+              Text(widget.details,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.grey, fontSize: 13)),
+              const SizedBox(height: 12),
+              Center(
+                child: OutlinedButton(
+                  onPressed: widget.onCancel,
+                  child: const Text('إلغاء الطلب',
+                      style: TextStyle(color: Colors.red)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
