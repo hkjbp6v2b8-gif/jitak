@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:jitak/brand.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
 import 'home_screen.dart';
@@ -23,13 +24,15 @@ class JitakApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'جِيتك - Jitak',
+      title: 'جيتك - Jeytak',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        primarySwatch: Colors.teal,
+        primarySwatch: Brand.blue,
+        colorScheme: ColorScheme.fromSwatch(primarySwatch: Brand.blue)
+            .copyWith(secondary: Brand.orange),
         fontFamily: 'Cairo',
         appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.teal,
+          backgroundColor: Brand.blue,
           foregroundColor: Colors.white,
           iconTheme: IconThemeData(color: Colors.white),
           actionsIconTheme: IconThemeData(color: Colors.white),
@@ -150,7 +153,7 @@ class _LoadingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      body: Center(child: CircularProgressIndicator(color: Colors.teal)),
+      body: Center(child: CircularProgressIndicator(color: Brand.blue)),
     );
   }
 }
