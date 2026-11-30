@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'wallet_builder.dart';
+import 'admin_stats_screen.dart';
 
-// تبويب الإدارة: إعدادات العمولة (الفترة المجانية)
+// تبويب الإدارة: الإحصاءات + إعدادات العمولة (الفترة المجانية)
 class AdminSettingsView extends StatefulWidget {
   const AdminSettingsView({Key? key}) : super(key: key);
 
@@ -150,6 +151,29 @@ class _AdminSettingsViewState extends State<AdminSettingsView> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              Card(
+                elevation: 3,
+                color: Colors.teal.shade50,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.teal,
+                    child: Icon(Icons.bar_chart, color: Colors.white),
+                  ),
+                  title: const Text('إحصاءات التطبيق',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle:
+                      const Text('الرحلات والإيرادات وأفضل السائقين والمستخدمون'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (context) => const AdminStatsScreen()),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
               Card(
                 elevation: 3,
                 child: Padding(
