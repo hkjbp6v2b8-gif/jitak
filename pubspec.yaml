@@ -1,5 +1,5 @@
 name: jitak
-description: تطبيق جِيتك لنقل الركاب
+description: تطبيق جيتك لنقل الركاب
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -29,3 +29,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/sounds/
+    - assets/branding/
