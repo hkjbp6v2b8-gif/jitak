@@ -17,6 +17,7 @@ import 'notifications_screen.dart';
 import 'contact_us_screen.dart';
 import 'request_config.dart';
 import 'sound_service.dart';
+import 'offer_state.dart';
 
 typedef _Docs = List<QueryDocumentSnapshot<Map<String, dynamic>>>;
 typedef _Snap = AsyncSnapshot<QuerySnapshot<Map<String, dynamic>>>;
@@ -147,13 +148,15 @@ class _DriverScreenState extends State<DriverScreen> {
     );
   }
 
-  void _openDetails(String rideId, Map<String, dynamic> ride) {
-    Navigator.push(
+  // فتح تفاصيل الطلب، وعند العودة نحدّث الشاشة (قد يكون العرض أُرسل)
+  Future<void> _openDetails(String rideId, Map<String, dynamic> ride) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => RideDetailsScreen(rideId: rideId, ride: ride),
       ),
     );
+    if (mounted) setState(() {});
   }
 
   // فتح شاشة من القائمة الجانبية (نغلق القائمة أولاً)
@@ -280,6 +283,8 @@ class _DriverScreenState extends State<DriverScreen> {
     } else if (w.debt > 0) {
       info =
           'المستحق للشركة (عمولة $rate%): ${w.debt.toStringAsFixed(1)} د.ل من ${limit.toStringAsFixed(0)} د.ل';
+    } else if (w.freePeriod) {
+      info = 'فترة مجانية: لا عمولة على رحلاتك حالياً.';
     } else {
       info = 'لا مستحقات عليك حالياً.';
     }
@@ -400,25 +405,50 @@ class _DriverScreenState extends State<DriverScreen> {
     final fare = (ride['fare'] as num?)?.toDouble() ?? 0.0;
     final km = (ride['distanceKm'] as num?)?.toDouble();
     final tripKm = km == null ? '' : 'رحلة ${km.toStringAsFixed(1)} كم • ';
+    final sent = OfferState.hasSent(r.doc.id);
 
     return Card(
       elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: sent ? Colors.green : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
       child: ListTile(
         onTap: () => _openDetails(r.doc.id, ride),
-        leading: const CircleAvatar(
-          backgroundColor: Colors.tealAccent,
-          child: Icon(Icons.person, color: Colors.teal),
+        leading: CircleAvatar(
+          backgroundColor: sent ? Colors.green.shade100 : Colors.tealAccent,
+          child: Icon(sent ? Icons.check : Icons.person,
+              color: sent ? Colors.green : Colors.teal),
         ),
         title: Text('رحلة إلى: ${(ride['destination'] ?? '').toString()}',
             style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Text(
             'العميل يبعد عنك ${r.km.toStringAsFixed(1)} كم\n$tripKm${Pricing.format(fare)} د.ل • ${(ride['paymentMethod'] ?? '').toString()}'),
         isThreeLine: true,
-        trailing: ElevatedButton(
-          onPressed: () => _openDetails(r.doc.id, ride),
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-          child: const Text('عرض', style: TextStyle(color: Colors.white)),
-        ),
+        trailing: sent
+            ? Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text('تم إرسال\nعرضك',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Colors.green,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold)),
+              )
+            : ElevatedButton(
+                onPressed: () => _openDetails(r.doc.id, ride),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
+                child:
+                    const Text('عرض', style: TextStyle(color: Colors.white)),
+              ),
       ),
     );
   }
@@ -492,6 +522,11 @@ class _DriverScreenState extends State<DriverScreen> {
       Text(
           'الطلبات ضمن ${RequestConfig.radiusKm.toStringAsFixed(0)} كم منك:',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 4),
+      const Text(
+        'أرسل عرضك للعميل، وهو من يختار السائق.',
+        style: TextStyle(color: Colors.grey, fontSize: 12),
+      ),
       const SizedBox(height: 8),
       ...nearby.map(_requestTile),
     ];
@@ -543,7 +578,10 @@ class _DriverScreenState extends State<DriverScreen> {
       final point = _point(r.doc.data()['pickup']);
       if (point == null) continue;
       final fare = (r.doc.data()['fare'] as num?)?.toDouble() ?? 0.0;
-      markers.add(MapRequest(r.doc.id, point, '${Pricing.format(fare)} د.ل'));
+      final label = OfferState.hasSent(r.doc.id)
+          ? 'عرضك ✓'
+          : '${Pricing.format(fare)} د.ل';
+      markers.add(MapRequest(r.doc.id, point, label));
     }
 
     final activeRide = hasActive ? activeDocs.first.data() : null;
