@@ -11,6 +11,7 @@ import 'driver_pending_screen.dart';
 import 'admin_config.dart';
 import 'admin_home.dart';
 import 'sound_service.dart';
+import 'splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,23 +60,44 @@ class JitakApp extends StatelessWidget {
   }
 }
 
-// يقرر أي شاشة تظهر حسب حالة تسجيل الدخول
-class AuthGate extends StatelessWidget {
+// يقرر أي شاشة تظهر حسب حالة تسجيل الدخول (مع شاشة بداية متحركة)
+class AuthGate extends StatefulWidget {
   const AuthGate({Key? key}) : super(key: key);
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  // أقل مدة لعرض شاشة البداية كي تكتمل حركتها
+  bool _minDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _minDone = true);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const _LoadingScreen();
+        final Widget child;
+        if (snapshot.connectionState == ConnectionState.waiting || !_minDone) {
+          child = const SplashScreen();
+        } else if (snapshot.data == null) {
+          child = const LoginScreen();
+        } else {
+          final user = snapshot.data!;
+          child = RoleGate(key: ValueKey(user.uid), user: user);
         }
-        final user = snapshot.data;
-        if (user == null) {
-          return const LoginScreen();
-        }
-        return RoleGate(key: ValueKey(user.uid), user: user);
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 350),
+          child: child,
+        );
       },
     );
   }
@@ -126,34 +148,30 @@ class RoleGate extends StatelessWidget {
             ),
           );
         }
+
+        final Widget child;
         if (!snapshot.hasData) {
-          return const _LoadingScreen();
-        }
+          child = const SplashScreen();
+        } else {
+          final data = snapshot.data!.data();
+          final role = data?['role'];
+          final status = data?['status'];
 
-        final data = snapshot.data!.data();
-        final role = data?['role'];
-        final status = data?['status'];
-
-        if (role == 'driver') {
-          if (status == 'approved') {
-            return const DriverScreen();
+          if (role == 'driver') {
+            child = status == 'approved'
+                ? const DriverScreen()
+                : DriverPendingScreen(status: (status ?? 'pending').toString());
+          } else {
+            // عميل (أو حساب قديم بلا سجل)
+            child = const HomeScreen();
           }
-          return DriverPendingScreen(status: (status ?? 'pending').toString());
         }
-        // عميل (أو حساب قديم بلا سجل)
-        return const HomeScreen();
+
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 350),
+          child: child,
+        );
       },
-    );
-  }
-}
-
-class _LoadingScreen extends StatelessWidget {
-  const _LoadingScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: CircularProgressIndicator(color: Brand.blue)),
     );
   }
 }
