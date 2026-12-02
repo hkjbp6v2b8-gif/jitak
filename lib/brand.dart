@@ -22,5 +22,31 @@ class Brand {
   static const Color turquoise = Color(0xFF0AE2CA); // فيروزي الشعار
   static const Color orange = Color(0xFFFA9114); // نقطة الشعار
   static const Color navy = Color(0xFF0F2264); // الأزرق الداكن
+
+  // خريطة فاتحة وهادئة (للتجربة فقط، راجع شروط الاستخدام التجاري قبل الإطلاق)
+  static const String tileUrl =
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';
+
+  // خلفية شاشة البداية
+  static const LinearGradient splashGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF1644E0), Color(0xFF1546CC), Color(0xFF0F2264)],
+    stops: [0.0, 0.45, 1.0],
+  );
+
+  // بطاقة الرصيد
+  static const LinearGradient balanceGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF243B95), Color(0xFF3563E6), Color(0xFF3F86DC)],
+  );
+
+  // بطاقة المستحق (دَين)
+  static const LinearGradient debtGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFB23A1E), Color(0xFFE2542B), Color(0xFFF2803D)],
+  );
 }
 // نهاية الملف
