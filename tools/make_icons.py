@@ -1,4 +1,4 @@
-"""يولّد أيقونات الويب من الشعار، ويضبط اسم الصفحة والألوان.
+"""يولّد أيقونات الويب من الشعار، ويضبط اسم الصفحة والألوان وشاشة البداية.
 يعمل أثناء البناء فقط (بعد flutter create) ولا يغيّر ملفاتك في المستودع."""
 import json
 import re
@@ -14,6 +14,56 @@ THEME = '#1546CC'      # لون الشعار الأزرق
 NAME = 'جيتك'
 FULL_NAME = 'جيتك - Jeytak'
 DESCRIPTION = 'جيتك: اطلب مشوارك بسهولة'
+
+SPLASH_STYLE = """
+  <style id="jt-splash-style">
+    html,body{margin:0;height:100%;background:#0F2264}
+    #jt-splash{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1644E0 0%,#1546CC 45%,#0F2264 100%);transition:opacity .5s ease;pointer-events:none}
+    #jt-splash .jt-box{position:relative;width:160px;height:160px}
+    #jt-splash .jt-ring{position:absolute;left:0;top:0;width:160px;height:160px;border-radius:50%;border:3px solid rgba(255,255,255,.6);opacity:0;animation:jt-ping 2s ease-out infinite}
+    #jt-splash .jt-r2{animation-delay:1s}
+    #jt-splash img{position:absolute;left:0;top:0;width:160px;height:160px;border-radius:36px;box-shadow:0 12px 32px rgba(0,0,0,.38);animation:jt-pop .7s cubic-bezier(.2,.9,.3,1.25) both}
+    #jt-splash .jt-dots{position:absolute;left:0;right:0;top:200px;text-align:center}
+    #jt-splash .jt-dots i{display:inline-block;width:9px;height:9px;margin:0 5px;border-radius:50%;background:#fff;opacity:.35;animation:jt-dot 1.2s ease-in-out infinite}
+    #jt-splash .jt-dots i:nth-child(2){animation-delay:.2s}
+    #jt-splash .jt-dots i:nth-child(3){animation-delay:.4s}
+    @keyframes jt-ping{0%{transform:scale(.95);opacity:.6}100%{transform:scale(2.4);opacity:0}}
+    @keyframes jt-pop{0%{transform:scale(.55);opacity:0}100%{transform:scale(1);opacity:1}}
+    @keyframes jt-dot{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
+  </style>
+"""
+
+SPLASH_BODY = """
+  <div id="jt-splash">
+    <div class="jt-box">
+      <div class="jt-ring"></div><div class="jt-ring jt-r2"></div>
+      <img src="icons/Icon-512.png" alt="">
+      <div class="jt-dots"><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var done = false;
+      function hide() {
+        if (done) return;
+        done = true;
+        var s = document.getElementById('jt-splash');
+        if (!s) return;
+        s.style.opacity = '0';
+        setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 600);
+      }
+      window.addEventListener('flutter-first-frame', hide);
+      setTimeout(hide, 15000);
+      var mo = new MutationObserver(function () {
+        if (document.querySelector('flt-glass-pane, flutter-view')) {
+          setTimeout(hide, 900);
+          mo.disconnect();
+        }
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+    })();
+  </script>
+"""
 
 
 def ensure_logo():
@@ -69,6 +119,9 @@ def make_icons():
         img.save(icons / f'Icon-maskable-{size}.png')
 
     base.resize((64, 64), Image.LANCZOS).save(WEB / 'favicon.png')
+
+    # أيقونة شاشة البداية داخل التطبيق
+    padded.resize((512, 512), Image.LANCZOS).save(LOGO.parent / 'icon.png')
     print('icons written')
 
 
@@ -101,6 +154,10 @@ def patch_index():
     html = re.sub(
         r'(<meta\s+name="description"\s+content=")[^"]*(")',
         rf'\g<1>{DESCRIPTION}\g<2>', html)
+
+    if 'id="jt-splash"' not in html:
+        html = html.replace('</head>', SPLASH_STYLE + '</head>', 1)
+        html = re.sub(r'(<body[^>]*>)', lambda m: m.group(1) + SPLASH_BODY, html, count=1)
 
     if 'name="theme-color"' not in html:
         html = html.replace(
