@@ -1,13 +1,13 @@
 """يطبّق هوية جيتك أثناء البناء فقط (ملفاتك في المستودع لا تتغير):
  1) Colors.teal / Colors.tealAccent  ->  ألوان الشعار الزرقاء (lib/brand.dart)
  2) كتابة الاسم: جِيتك  ->  جيتك
- 3) خريطة هادئة فاتحة بدل الخريطة الافتراضية"""
+ 3) خريطة هادئة الألوان (نفس خريطة OpenStreetMap مع فلتر ناعم)"""
 import re
 from pathlib import Path
 
 IMPORT = "import 'package:jitak/brand.dart';"
-OSM_TILE = "'https://tile.openstreetmap.org/{z}/{x}/{y}.png'"
-OSM_ATTR = "'© OpenStreetMap contributors'"
+OSM_URL = "'https://tile.openstreetmap.org/{z}/{x}/{y}.png'"
+TILE_LINE = "urlTemplate: " + OSM_URL + ","
 changed = 0
 
 for f in sorted(Path('lib').rglob('*.dart')):
@@ -19,8 +19,10 @@ for f in sorted(Path('lib').rglob('*.dart')):
 
     new = new.replace('Colors.tealAccent', 'Brand.accentSoft')
     new = new.replace('Colors.teal', 'Brand.blue')
-    new = new.replace(OSM_TILE, 'Brand.tileUrl')
-    new = new.replace(OSM_ATTR, "'© OpenStreetMap © CARTO'")
+
+    # الخريطة: نفس الرابط من Brand + فلتر ألوان ناعم
+    new = new.replace(TILE_LINE, 'urlTemplate: Brand.tileUrl,\n          tileBuilder: Brand.softTile,')
+    new = new.replace(OSM_URL, 'Brand.tileUrl')
 
     if 'Brand.' in new and IMPORT not in new:
         m = re.search(r"^import 'package:flutter/material\.dart';[ \t]*$", new, re.M)
