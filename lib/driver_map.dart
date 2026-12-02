@@ -179,7 +179,7 @@ class _DriverMapState extends State<DriverMap> {
       _controller.fitCamera(
         CameraFit.bounds(
           bounds: LatLngBounds.fromPoints(points),
-          padding: const EdgeInsets.fromLTRB(40, 130, 40, 300),
+          padding: const EdgeInsets.fromLTRB(40, 150, 40, 320),
           maxZoom: 16,
         ),
       );
@@ -312,13 +312,8 @@ class _DriverMapState extends State<DriverMap> {
           children: [
             TileLayer(
               urlTemplate: Brand.tileUrl,
+              tileBuilder: Brand.softTile,
               userAgentPackageName: 'ly.jitak.app',
-            ),
-            // لمسة زرقاء خفيفة فوق الخريطة
-            IgnorePointer(
-              child: SizedBox.expand(
-                child: ColoredBox(color: Brand.blue.withOpacity(0.07)),
-              ),
             ),
             if (_route.length >= 2)
               PolylineLayer(
@@ -330,7 +325,7 @@ class _DriverMapState extends State<DriverMap> {
             MarkerLayer(markers: markers),
             RichAttributionWidget(
               attributions: [
-                TextSourceAttribution('© OpenStreetMap © CARTO'),
+                TextSourceAttribution('© OpenStreetMap contributors'),
               ],
             ),
           ],
