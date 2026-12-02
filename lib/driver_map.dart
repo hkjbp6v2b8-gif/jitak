@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:jitak/brand.dart';
 import 'routing_service.dart';
 
 // دبوس طلب مفتوح على الخريطة
@@ -16,23 +17,32 @@ class MapRequest {
 
 // خريطة السائق: موقعه المباشر + الطلبات المفتوحة + مسار الرحلة الجارية
 class DriverMap extends StatefulWidget {
-  final String statusText;
-  final Color statusColor;
+  // قديم: إن مُرِّر يُعرض شريط الحالة داخل الخريطة
+  final String? statusText;
+  final Color? statusColor;
   final List<MapRequest> requests;
   final ValueChanged<String>? onRequestTap;
   final ValueChanged<LatLng>? onLocation;
   final LatLng? pickup;
   final LatLng? destination;
 
+  // مسافة من الأعلى لعرض رسالة الموقع تحت الشريط العلوي
+  final double topInset;
+
+  // إشارة خارجية لزر "موقعي" (تزداد قيمتها عند الضغط)
+  final Listenable? recenter;
+
   const DriverMap({
     Key? key,
-    required this.statusText,
-    required this.statusColor,
+    this.statusText,
+    this.statusColor,
     this.requests = const [],
     this.onRequestTap,
     this.onLocation,
     this.pickup,
     this.destination,
+    this.topInset = 10,
+    this.recenter,
   }) : super(key: key);
 
   @override
@@ -56,6 +66,7 @@ class _DriverMapState extends State<DriverMap> {
   @override
   void initState() {
     super.initState();
+    widget.recenter?.addListener(_recenterNow);
     _startLocation();
     _syncRoute();
   }
@@ -63,11 +74,16 @@ class _DriverMapState extends State<DriverMap> {
   @override
   void didUpdateWidget(DriverMap oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.recenter != widget.recenter) {
+      oldWidget.recenter?.removeListener(_recenterNow);
+      widget.recenter?.addListener(_recenterNow);
+    }
     _syncRoute();
   }
 
   @override
   void dispose() {
+    widget.recenter?.removeListener(_recenterNow);
     _sub?.cancel();
     _controller.dispose();
     super.dispose();
@@ -163,14 +179,14 @@ class _DriverMapState extends State<DriverMap> {
       _controller.fitCamera(
         CameraFit.bounds(
           bounds: LatLngBounds.fromPoints(points),
-          padding: const EdgeInsets.fromLTRB(40, 90, 40, 280),
+          padding: const EdgeInsets.fromLTRB(40, 130, 40, 300),
           maxZoom: 16,
         ),
       );
     } catch (_) {}
   }
 
-  void _recenter() {
+  void _recenterNow() {
     final me = _me;
     if (me == null) {
       setState(() => _error = null);
@@ -193,6 +209,36 @@ class _DriverMapState extends State<DriverMap> {
     );
   }
 
+  // موقعي: سيارة داخل دائرة داكنة مع هالة زرقاء شفافة
+  Widget _meMarker() {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Container(
+          width: 130,
+          height: 130,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Brand.blue.withOpacity(0.2),
+          ),
+        ),
+        Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: Brand.blue.shade700,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 4),
+            boxShadow: const [
+              BoxShadow(blurRadius: 10, color: Colors.black38)
+            ],
+          ),
+          child: const Icon(Icons.directions_car, color: Colors.white, size: 24),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final markers = <Marker>[];
@@ -202,7 +248,7 @@ class _DriverMapState extends State<DriverMap> {
       markers.add(
         Marker(
           point: r.point,
-          width: 70,
+          width: 76,
           height: 58,
           alignment: Alignment.topCenter,
           child: GestureDetector(
@@ -214,7 +260,7 @@ class _DriverMapState extends State<DriverMap> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.orange.shade700,
+                    color: Brand.orange,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(r.label,
@@ -223,7 +269,7 @@ class _DriverMapState extends State<DriverMap> {
                           fontSize: 11,
                           fontWeight: FontWeight.bold)),
                 ),
-                const Icon(Icons.location_on, color: Colors.orange, size: 34),
+                const Icon(Icons.location_on, color: Brand.orange, size: 34),
               ],
             ),
           ),
@@ -248,29 +294,12 @@ class _DriverMapState extends State<DriverMap> {
       ));
     }
 
-    // موقعي (سيارة خضراء مزرقة)
     final me = _me;
     if (me != null) {
-      markers.add(
-        Marker(
-          point: me,
-          width: 44,
-          height: 44,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.teal,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: const [
-                BoxShadow(blurRadius: 6, color: Colors.black38)
-              ],
-            ),
-            child: const Icon(Icons.directions_car,
-                color: Colors.white, size: 22),
-          ),
-        ),
-      );
+      markers.add(Marker(point: me, width: 130, height: 130, child: _meMarker()));
     }
+
+    final legacy = widget.statusText != null;
 
     return Stack(
       children: [
@@ -282,49 +311,56 @@ class _DriverMapState extends State<DriverMap> {
           ),
           children: [
             TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              urlTemplate: Brand.tileUrl,
               userAgentPackageName: 'ly.jitak.app',
+            ),
+            // لمسة زرقاء خفيفة فوق الخريطة
+            IgnorePointer(
+              child: SizedBox.expand(
+                child: ColoredBox(color: Brand.blue.withOpacity(0.07)),
+              ),
             ),
             if (_route.length >= 2)
               PolylineLayer(
                 polylines: [
                   Polyline(
-                      points: _route, strokeWidth: 5, color: Colors.teal),
+                      points: _route, strokeWidth: 5, color: Brand.blue),
                 ],
               ),
             MarkerLayer(markers: markers),
             RichAttributionWidget(
               attributions: [
-                TextSourceAttribution('© OpenStreetMap contributors'),
+                TextSourceAttribution('© OpenStreetMap © CARTO'),
               ],
             ),
           ],
         ),
-        // شارة الحالة
+        // شريط الحالة القديم + رسالة الموقع
         Positioned(
-          top: 10,
+          top: legacy ? 10 : widget.topInset,
           left: 0,
           right: 0,
           child: Column(
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: widget.statusColor,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: const [
-                    BoxShadow(blurRadius: 6, color: Colors.black26)
-                  ],
+              if (legacy)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: widget.statusColor ?? Brand.blue,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: const [
+                      BoxShadow(blurRadius: 6, color: Colors.black26)
+                    ],
+                  ),
+                  child: Text(widget.statusText!,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13)),
                 ),
-                child: Text(widget.statusText,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13)),
-              ),
               if (_error != null) ...[
-                const SizedBox(height: 6),
+                if (legacy) const SizedBox(height: 6),
                 Container(
                   margin: const EdgeInsets.symmetric(horizontal: 16),
                   padding:
@@ -339,17 +375,18 @@ class _DriverMapState extends State<DriverMap> {
             ],
           ),
         ),
-        // زر العودة لموقعي
-        Positioned(
-          top: 10,
-          left: 10,
-          child: FloatingActionButton.small(
-            heroTag: null,
-            backgroundColor: Colors.white,
-            onPressed: _recenter,
-            child: const Icon(Icons.my_location, color: Colors.teal),
+        // زر موقعي الداخلي (عند عدم وجود زر خارجي)
+        if (widget.recenter == null)
+          Positioned(
+            top: 10,
+            left: 10,
+            child: FloatingActionButton.small(
+              heroTag: null,
+              backgroundColor: Colors.white,
+              onPressed: _recenterNow,
+              child: const Icon(Icons.my_location, color: Brand.blue),
+            ),
           ),
-        ),
       ],
     );
   }
