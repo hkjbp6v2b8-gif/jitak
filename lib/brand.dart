@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 
 // ألوان جيتك (مأخوذة من الشعار)
 class Brand {
@@ -23,9 +24,21 @@ class Brand {
   static const Color orange = Color(0xFFFA9114); // نقطة الشعار
   static const Color navy = Color(0xFF0F2264); // الأزرق الداكن
 
-  // خريطة فاتحة وهادئة (للتجربة فقط، راجع شروط الاستخدام التجاري قبل الإطلاق)
-  static const String tileUrl =
-      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';
+  // خرائط OpenStreetMap (للتجربة فقط، وراجع شروطها قبل الإطلاق الفعلي)
+  static const String tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  // فلتر ألوان ناعم للخريطة: يخفف التشبع ويفتح الخلفية قليلاً
+  static const ColorFilter _softFilter = ColorFilter.matrix(<double>[
+    0.6134, 0.3057, 0.0309, 0, 13,
+    0.0909, 0.8282, 0.0309, 0, 13,
+    0.0909, 0.3057, 0.5534, 0, 20,
+    0, 0, 0, 1, 0,
+  ]);
+
+  static Widget softTile(
+      BuildContext context, Widget tileWidget, TileImage tile) {
+    return ColorFiltered(colorFilter: _softFilter, child: tileWidget);
+  }
 
   // خلفية شاشة البداية
   static const LinearGradient splashGradient = LinearGradient(
