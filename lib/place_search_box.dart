@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:jitak/brand.dart';
 import 'geocoding_service.dart';
 
 // خانة بحث عن مكان بالاسم، وتعرض النتائج ليختار منها
@@ -81,53 +82,77 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => _search(),
           decoration: InputDecoration(
-            hintText: 'ابحث عن مكان (مثلاً: ميدان الشهداء)',
-            prefixIcon: const Icon(Icons.search, color: Colors.teal),
+            hintText: 'ابحث عن وجهتك (مثلاً: ميدان الشهداء)',
+            hintStyle: const TextStyle(color: Colors.black38, fontSize: 14),
+            filled: true,
+            fillColor: const Color(0xFFF1F3F9),
+            prefixIcon: const Icon(Icons.search, color: Brand.blue),
             suffixIcon: _loading
                 ? const Padding(
-                    padding: EdgeInsets.all(12),
+                    padding: EdgeInsets.all(14),
                     child: SizedBox(
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.teal),
+                          strokeWidth: 2, color: Brand.blue),
                     ),
                   )
                 : IconButton(
-                    icon: const Icon(Icons.arrow_circle_left_outlined,
-                        color: Colors.teal),
                     tooltip: 'بحث',
                     onPressed: _search,
+                    icon: const Icon(Icons.arrow_forward_rounded,
+                        color: Brand.blue),
                   ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(22),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
         if (_message != null)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 8, right: 6, left: 6),
             child: Text(_message!,
                 style: const TextStyle(color: Colors.orange, fontSize: 12)),
           ),
         if (results != null)
-          Card(
-            elevation: 3,
-            margin: const EdgeInsets.only(top: 6),
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Brand.blue.shade100),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x141546CC),
+                    blurRadius: 14,
+                    offset: Offset(0, 5)),
+              ],
+            ),
             child: Column(
-              children: results
-                  .map(
-                    (p) => ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.place, color: Colors.red),
-                      title: Text(p.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(p.address,
-                          maxLines: 2, overflow: TextOverflow.ellipsis),
-                      onTap: () => _select(p),
+              children: [
+                for (var i = 0; i < results.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  ListTile(
+                    leading: CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Brand.blue.shade50,
+                      child: const Icon(Icons.place_outlined,
+                          color: Brand.blue, size: 20),
                     ),
-                  )
-                  .toList(),
+                    title: Text(results[i].name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, color: Brand.navy)),
+                    subtitle: Text(results[i].address,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12)),
+                    onTap: () => _select(results[i]),
+                  ),
+                ],
+              ],
             ),
           ),
       ],
